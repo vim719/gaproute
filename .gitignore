@@ -1,0 +1,6 @@
+out/
+*.bak.html
+gaproute.html
+city-harvest-hackathon-brief.md
+.DS_Store
+__pycache__/

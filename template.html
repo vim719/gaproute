@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GapRoute pallet dispatch</title>
+<meta name="claude:search" content="An offline, phone-friendly dispatch tool for sending pallets of rescued food to New York City pantries by neighborhood need, opening hours and reported cold storage. A shaded neighborhood map sits above folding sections: a route planner, a storage card per pantry, a WhatsApp check-in reader, and a delivery ledger that sorts refused pallets by cause. Louise's Pantry in the Bronx is the worked example.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* Shape system: panels 12px, controls 8px, chips and pills full round. One accent: route magenta. Brown = need data, blue = cold data. */
+:root{color-scheme:light dark;--sea:light-dark(#bfe3ee,#0d1c24);--land:light-dark(#fbfbf2,#132a33);--paper:light-dark(#ffffff,#0f232b);--ink:light-dark(#13242e,#e8f1f3);--mute:light-dark(#4a5c65,#a9bcc3);--line:light-dark(#d3dbd6,#2b4652);
+--acc:#d6127e;--accInk:light-dark(#b00f68,#ff6fb4);--cold:light-dark(#2f7ea6,#6fb8dc);--coldBg:light-dark(#dceff7,#18394a);--brick:light-dark(#b23a1c,#f08a6a);
+--n0:light-dark(#f3eadb,#26393e);--n1:light-dark(#e8cfa8,#4d4231);--n2:light-dark(#d9a46d,#7a542c);--n3:light-dark(#bf7536,#a8551b);--n4:light-dark(#8e3f0f,#d98a4a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--sea);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,36px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--land)}
+h1{font-size:clamp(30px,4.2vw,46px);line-height:1.05;font-weight:800;margin:0 0 10px;max-width:22ch;letter-spacing:-.01em}
+h3{font-size:17px;margin:18px 0 8px}
+p{margin:0 0 10px;max-width:68ch}
+.sub{color:var(--mute)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:14px 24px;margin-top:16px}
+.figs b{display:block;font-size:30px;line-height:1.1;font-weight:800}
+.figs span{font-size:14px;color:var(--mute)}
+.figs .hot b{color:var(--accInk)}
+.main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(min-width:960px){.mapcol{position:sticky;top:12px}}
+@media(max-width:959px){.main{grid-template-columns:minmax(0,1fr)}}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.map svg{width:100%;height:auto;display:block;max-height:72vh;touch-action:manipulation}
+.nta{stroke:var(--sea);cursor:pointer}
+.dot{fill:var(--ink);stroke:var(--land);cursor:pointer}
+.dot.off{fill:var(--land);stroke:var(--mute);opacity:.7}
+.dot.cold{fill:var(--cold)}
+.dot.coldfull{fill:var(--land);stroke:var(--cold)}
+.dot.unk{fill:var(--land);stroke:var(--mute);opacity:.6}
+.rt{fill:none;stroke:var(--acc);stroke-linejoin:round}
+.stop circle{fill:var(--acc);stroke:#fff}.stop text{fill:#fff;font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.depot{fill:var(--ink);stroke:#fff}
+.blab{font-weight:800;fill:var(--ink);opacity:.5;pointer-events:none;text-anchor:middle}
+.lp{fill:var(--ink);font-weight:800;paint-order:stroke;stroke:var(--land);stroke-linejoin:round;pointer-events:none}
+.lpring{fill:none;stroke:var(--acc)}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);padding:8px 2px 0}
+.key i{display:inline-block;width:13px;height:13px;border-radius:3px;vertical-align:-2px;margin-right:5px}
+.info{font-size:14px;padding:8px 2px 0;min-height:44px}
+details.acc{background:var(--paper);border-radius:12px;margin-bottom:10px}
+details.acc>summary{list-style:none;cursor:pointer;padding:14px 48px 14px 18px;position:relative;min-height:56px}
+details>summary::-webkit-details-marker{display:none}
+details>summary::after{content:"";position:absolute;right:20px;top:22px;width:9px;height:9px;border-right:2.5px solid var(--ink);border-bottom:2.5px solid var(--ink);transform:rotate(45deg);transition:transform .2s}
+details[open]>summary::after{transform:rotate(-135deg);top:26px}
+details.acc>summary b{display:block;font-size:19px;line-height:1.25}
+details.acc>summary small{display:block;font-size:14px;color:var(--mute)}
+.body{padding:0 18px 18px}
+details.sub2{border-top:1.5px solid var(--line)}
+details.sub2>summary{list-style:none;cursor:pointer;position:relative;padding:12px 40px 12px 0;min-height:52px}
+details.sub2>summary::after{right:8px;top:20px}
+details.sub2[open]>summary::after{top:24px}
+label{font-size:14px;font-weight:600;display:block;margin-bottom:4px}
+input,select,textarea,button{font:inherit;font-size:16px;color:var(--ink)}
+input,select,textarea{width:100%;min-height:44px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper)}
+textarea{min-height:110px;resize:vertical}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:6px 14px;border-radius:8px;border:1.5px solid var(--ink);background:transparent;cursor:pointer;font-weight:600;text-decoration:none;color:var(--ink);font-size:15px}
+button:active,.btn:active{transform:scale(.98)}
+.go{background:var(--acc);border-color:var(--acc);color:#fff}
+.wa{border-color:var(--cold);color:var(--cold)}
+button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:12px}
+.pal{display:grid;grid-template-columns:minmax(0,1fr) 76px 44px;gap:8px;margin-bottom:8px}
+.pal button{padding:0}
+.chk{display:flex;gap:10px;align-items:center;font-weight:400;font-size:15px;min-height:44px}
+.chk input{width:22px;min-height:22px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.meta{font-size:14px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--n0)}
+.chip.c{background:var(--coldBg)}
+.note{font-size:14px;padding:10px 12px;border-radius:8px;background:var(--n0);margin:8px 0}
+.warn{font-size:14px;color:var(--brick);font-weight:600}
+.alert{border:2px solid var(--acc);border-radius:8px;padding:10px 12px;margin:10px 0;font-size:15px}
+.num{flex:none;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--acc);color:#fff;font-size:14px;font-weight:800;margin-right:8px}
+.st{display:flex;align-items:center;font-weight:600}
+.done{opacity:.55}
+.fridge{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.comp{border-radius:8px;padding:10px;background:var(--n0)}
+.comp.c{background:var(--coldBg)}
+.comp.u{background:transparent;border:2px dashed var(--line)}
+.comp h4{margin:0;font-size:14px}
+.comp big{display:block;font-size:26px;font-weight:800;line-height:1.1;margin:4px 0}
+.comp small{font-size:13px;color:var(--mute);display:block}
+.slots{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.slots i{width:16px;height:16px;border-radius:3px;border:2px solid var(--ink)}
+.slots i.f{background:var(--ink)}
+.comp.c .slots i{border-color:var(--cold)}.comp.c .slots i.f{background:var(--cold)}
+.today{font-size:17px;font-weight:600}
+.bars{display:grid;gap:7px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) 4em;gap:8px;align-items:center;font-size:14px}
+.bar div{height:18px;border-radius:3px;background:var(--n2)}
+.bar.hi div{background:var(--n4)}.bar.ev div{background:var(--acc)}.bar.cb div{background:var(--cold)}
+.bar em{font-style:normal;text-align:right;font-weight:600}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 28px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute)}
+td.n,th.n{text-align:right}
+.scroll{overflow-x:auto}
+.cause{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px;background:var(--n0)}
+.cause.missed{background:var(--acc);color:#fff}
+.cause.capacity{background:var(--n4);color:#fff}
+.tl{margin:8px 0 0;padding:0;list-style:none;font-size:14px}
+.tl li{padding:4px 0 4px 16px;border-left:2px solid var(--line);margin-left:6px}
+.tl li.k{border-color:var(--acc);font-weight:600}
+pre{white-space:pre-wrap;background:var(--n0);border-radius:8px;padding:10px 12px;font:14px/1.5 ui-monospace,Menlo,monospace;margin:8px 0}
+.big{font-size:40px;font-weight:800;line-height:1;color:var(--n4)}
+.live{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:16px;font-size:14px}.live span{max-width:70ch}.live b{font-weight:600}.live.ok b{color:var(--cold)}.live.off b{color:var(--brick)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:8px;font-size:14px;display:none;z-index:2;max-width:90vw}
+a{color:inherit}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Scroll motion: only when JS adds .anim and the viewer allows motion. Sections rise in; bars grow from zero; header lines arrive in order. */
+@media(prefers-reduced-motion:no-preference){
+.anim h1,.anim header .sub{animation:rise .7s cubic-bezier(.16,1,.3,1) both}
+.anim header .sub{animation-delay:.08s}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}}
+.anim .rv{opacity:0;transform:translateY(22px);transition:opacity .6s cubic-bezier(.16,1,.3,1),transform .6s cubic-bezier(.16,1,.3,1)}
+.anim .rv.in{opacity:1;transform:none}
+.anim .figs.rv{transform:none}
+.anim .figs.rv>div{opacity:0;transform:translateY(14px);transition:opacity .5s ease,transform .5s cubic-bezier(.16,1,.3,1)}
+.anim .figs.rv.in>div{opacity:1;transform:none}
+.anim .figs.rv.in>div:nth-child(2){transition-delay:.07s}.anim .figs.rv.in>div:nth-child(3){transition-delay:.14s}.anim .figs.rv.in>div:nth-child(4){transition-delay:.21s}
+.anim .bars .bar div{transform:scaleX(0);transform-origin:left center;transition:transform .8s cubic-bezier(.16,1,.3,1)}
+.anim .bars.in .bar div{transform:none;transition-delay:calc(var(--i,0)*45ms)}
+.anim .rt{stroke-dashoffset:0;animation:march 1.2s linear infinite}
+@keyframes march{to{stroke-dashoffset:-40}}
+}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}.fridge{gap:6px}.comp{padding:8px}.comp big{font-size:22px}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+<div class="wrap">
+<h1>GapRoute</h1>
+<p class="sub">Plan pallet runs by need, hours and reported storage. Louise's Pantry in the Bronx is the worked example.</p>
+<div class="figs rv" id="figs"></div>
+<div class="live" id="live" role="status"><span id="liveTxt">Built-in snapshot loaded.</span><button type="button" id="liveBtn">Refresh from NYC Open Data</button></div>
+</div>
+</header>
+
+<main class="band">
+<div class="wrap main">
+<div class="mapcol rv">
+<div class="seg" id="layers">
+<button type="button" data-l="need" aria-pressed="true">Need</button>
+<button type="button" data-l="cold" aria-pressed="false">Cold storage</button>
+<button type="button" id="lpbtn">Show Louise's Pantry</button>
+<button type="button" id="allbtn">Whole city</button>
+</div>
+<div class="map"><svg id="map" role="img" aria-label="Map of NYC neighborhoods with pantry sites, planned route and Louise's Pantry"></svg></div>
+<div class="key" id="key"></div>
+<div class="info" id="info">Tap a neighborhood or a pantry.</div>
+</div>
+
+<div>
+<details class="acc rv" id="aPlan" open>
+<summary><b>Plan a run</b><small id="sPlan">Pick a date and what is on the truck</small></summary>
+<div class="body">
+<form id="f">
+<div class="row">
+<div><label for="date">Delivery date</label><input type="date" id="date"></div>
+<div><label for="dep">Leave depot</label><input type="time" id="dep" value="07:00"></div>
+<div><label for="shift">Shift hours</label><input type="number" id="shift" min="2" max="12" value="6"></div>
+</div>
+<div class="row">
+<div><label for="boro">Borough</label><select id="boro"></select></div>
+<div><label for="stops">Max stops</label><input type="number" id="stops" min="1" max="10" value="5"></div>
+<div><label for="driver">Driver</label><input id="driver" autocomplete="off"></div>
+</div>
+<label>Pallets on the truck</label>
+<div id="pals"></div>
+<div class="acts"><button type="button" id="addpal">Add pallet type</button></div>
+<label class="chk"><input type="checkbox" id="sk"> Include soup kitchens</label>
+<div class="acts"><button type="submit" class="go">Plan route</button><button type="button" id="copy">Copy manifest</button><a class="btn wa" id="waMan" href="https://wa.me/" target="_blank" rel="noopener">Send on WhatsApp</a></div>
+</form>
+<div id="newmsg"></div>
+<div id="sum" class="meta"></div>
+<div id="man"></div>
+</div>
+</details>
+
+<details class="acc rv" id="aStore" open>
+<summary><b>Storage card</b><small id="sStore">What a site can take today, and what it plans to add</small></summary>
+<div class="body">
+<label for="site">Site</label>
+<input id="site" list="sites" autocomplete="off">
+<datalist id="sites"></datalist>
+<div id="card"></div>
+</div>
+</details>
+
+<details class="acc rv" id="aWa">
+<summary><b>WhatsApp check-in</b><small>Pantries text their space; paste it here</small></summary>
+<div class="body">
+<p>Ask each site to send this on the morning of a delivery. Short forms work: "fridge full", "dry 3/4" (3 free of 4).</p>
+<pre id="tpl"></pre>
+<div class="acts"><button type="button" id="cpTpl">Copy template</button><a class="btn wa" id="waTpl" target="_blank" rel="noopener" href="https://wa.me/">Open in WhatsApp</a></div>
+<h3>Read a message</h3>
+<div class="row"><div><label for="wsite">From site</label><select id="wsite"></select></div></div>
+<label for="wmsg">Pasted message (example below)</label>
+<textarea id="wmsg"></textarea>
+<div class="acts"><button type="button" class="go" id="parse">Read message</button></div>
+<div id="parsed"></div>
+</div>
+</details>
+
+<details class="acc rv" id="aLedger">
+<summary><b>Delivery ledger</b><small id="sLedger">Said, loaded, accepted. Why the gap?</small></summary>
+<div class="body">
+<div id="ledHead"></div>
+<h3>Pallets lost, by cause</h3>
+<div class="bars" id="causeBars"></div>
+<div id="fixes"></div>
+<h3>Deliveries</h3>
+<div id="recs"></div>
+<details class="sub2"><summary><b>Import real records</b></summary>
+<p class="meta">One row per delivery. Counts are pallets; d = dry, f = fridge, z = freezer. Times 24h. Site ids appear on each storage card.</p>
+<pre id="csvTpl"></pre>
+<div class="acts"><button type="button" id="cpCsv">Copy header</button></div>
+<label for="csv">Paste CSV</label><textarea id="csv"></textarea>
+<div class="acts"><button type="button" class="go" id="imp">Import</button><button type="button" id="clr">Remove sample records</button></div>
+<div id="impMsg" class="meta"></div>
+</details>
+</div>
+</details>
+
+<details class="acc rv" id="aCold">
+<summary><b>Why cold storage is the pain point</b><small>The city already cites food businesses for it</small></summary>
+<div class="body">
+<p>Health inspectors cite restaurants and other food businesses when they lack the equipment to keep food cold. Pantries handle the same chilled and frozen food, yet no public dataset records whether they have a fridge or freezer.</p>
+<h3>Citations for too little cold storage equipment (violation 05F)</h3>
+<div class="bars" id="f05"></div>
+<p class="meta" id="f05n"></p>
+<h3>Food businesses cited for cold food above 41°F, <span id="gYear">2025</span></h3>
+<div class="bars" id="g02"></div>
+<p class="meta">Share of food businesses inspected in <span id="gYear2">2025</span> that were cited at least once (violation 02G).</p>
+</div>
+</details>
+
+<details class="acc rv" id="aNeed">
+<summary><b>Which borough needs it most</b><small id="sNeed"></small></summary>
+<div class="body">
+<p class="sub">The city's <span id="nYear">2025</span> need score per neighborhood (supply gap, food insecurity, unemployment, vulnerable residents), averaged by borough.</p>
+<div class="cols">
+<div><h3>Average need score</h3><div class="bars" id="bWs"></div></div>
+<div><h3>Of the 40 highest-need neighborhoods</h3><div class="bars" id="bTop"></div></div>
+<div><h3>Food insecure (avg. of neighborhoods)</h3><div class="bars" id="bFi"></div></div>
+<div><h3>Unmet emergency food, lbs a year</h3><div class="bars" id="bGap"></div></div>
+</div>
+</div>
+</details>
+
+<details class="acc rv" id="aBlind">
+<summary><b>Blind spots in pantry hours</b><small>When doors are actually open</small></summary>
+<div class="body">
+<div class="seg" id="btabs"></div>
+<h3>Pantries open each day</h3><div class="bars" id="bDay"></div><p class="meta" id="dayNote"></p>
+<h3>Open at each hour, Mon to Fri</h3><div class="bars" id="bHour"></div><p class="meta" id="hourNote"></p>
+<h3>How often doors open</h3><div id="freq"></div>
+<details class="sub2"><summary><b>High-need neighborhoods with no site</b></summary>
+<div class="scroll"><table class="stack"><thead><tr><th>Neighborhood</th><th>Borough</th><th class="n">Rank</th><th class="n">Food insecure</th></tr></thead><tbody id="zero"></tbody></table></div>
+</details>
+</div>
+</details>
+
+<details class="acc rv" id="aSrc">
+<summary><b>Sources and method</b><small>Open data, plus what is sample</small></summary>
+<div class="body">
+<ul id="src"></ul>
+<p class="meta">Pantry hours come from the city's site list of Nov 4, 2024; call ahead. Routes use straight-line distance × 1.3 at 18 km/h plus 20 minutes a stop, and only reach sites open on arrival. Cold pallets go only to sites that reported cold space, or to sites that have not reported, flagged to confirm. Storage profiles, check-ins and ledger records live on this device only.</p>
+<p class="meta">Need scores and inspection figures load live from NYC Open Data (data.cityofnewyork.us) whenever this page can reach it. Pantry sites, hours and neighborhood boundaries stay a built-in snapshot: the pantry list is not published on NYC Open Data.</p>
+<p class="meta">Louise's Pantry storage details and the sample delivery records are illustrations of how the tool works. They are not data from Nazareth Housing or City Harvest.</p>
+</div>
+</details>
+</div>
+</div>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+{
+const D=JSON.parse(document.getElementById('data').textContent);
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+const BOROS=['Bronx','Brooklyn','Manhattan','Queens','Staten Island'];
+const DN=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const N={};D.ntas.forEach(n=>N[n.c]=n);
+const P=D.pantries,PI={};P.forEach(p=>PI[p.id]=p);
+const city=P.filter(p=>!p.ext);
+const LP='LP-BX';
+const DEPOT={n:'Food Rescue Center, Long Island City',lon:-73.958,lat:40.739};
+const KEY='gaproute.v1';
+const pan=p=>p.t.startsWith('FP');
+const the=b=>b==='Bronx'?'the Bronx':b;
+const hm=m=>{m=Math.round(m);const h=Math.floor(m/60)%24,mi=m%60;return `${(h%12)||12}:${String(mi).padStart(2,'0')}${h<12?'am':'pm'}`};
+const hhmm=s=>{if(!s)return null;const [h,m]=String(s).split(':').map(Number);return h*60+(m||0)};
+const proj=(lon,lat)=>[(lon+74.26)*1000/0.57*0.758,(40.92-lat)*1000/0.57];
+const toast=m=>{const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',2400)};
+const copy=async(t,ok)=>{try{await navigator.clipboard.writeText(t);toast(ok)}catch(e){toast('Copy blocked by the browser')}};
+const wa=t=>'https://wa.me/?text='+encodeURIComponent(t);
+const dstr=ms=>new Date(ms).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+
+/* ---------- saved state (this device) ---------- */
+const SAMPLE_PROFILES={
+ 'LP-BX':{cap:{dry:4,fridge:2,freezer:0},free:{dry:3,fridge:0,freezer:0},sk:'planned',plans:['Chest freezer, about 1 pallet'],at:Date.parse('2026-12-16T06:40:00'),by:'WhatsApp',sample:true},
+ 'LP-MN':{cap:{dry:3,fridge:1,freezer:0},free:{dry:2,fridge:1,freezer:0},sk:'no',plans:['Second reach-in fridge'],at:Date.parse('2026-12-14T15:10:00'),by:'Phone',sample:true}
+};
+const SAMPLE_LEDGER=[
+ {id:'s1',date:'2026-12-09',site:'LP-BX',said:{d:4,f:2,z:0},saidAt:'Mon 3:00pm by phone',loaded:{d:2,f:3,z:0},acc:{d:2,f:1,z:0},ref:{f:2},un:{},known:'before',warn:'06:40',via:'WhatsApp to a driver',seen:false,load:'07:15',alt:true,note:'A grocery donation filled the fridge overnight. The site texted a driver, not dispatch.'},
+ {id:'s2',date:'2026-12-02',site:'LP-BX',said:{d:4,f:2,z:0},saidAt:'Mon 2:30pm by phone',loaded:{d:2,f:1,z:1},acc:{d:2,f:1,z:0},ref:{},un:{z:1},known:'dock',warn:'',seen:false,load:'07:10',alt:false,note:'A frozen pallet went to a site that said it had no freezer. It thawed and could not be kept.'},
+ {id:'s3',date:'2026-11-25',site:'LP-MN',said:{d:3,f:1,z:0},saidAt:'Mon by phone',loaded:{d:3,f:1,z:0},acc:{d:3,f:1,z:0},ref:{},un:{},known:'',warn:'',seen:false,load:'07:40',alt:false,note:''},
+ {id:'s4',date:'2026-12-10',site:'LP-MN',said:{d:3,f:1,z:0},saidAt:'Tue by phone',loaded:{d:2,f:2,z:0},acc:{d:2,f:1,z:0},ref:{f:1},un:{},known:'before',warn:'08:05',via:'WhatsApp to dispatch',seen:true,load:'08:30',alt:false,note:'Everyone knew the fridge fit one pallet. Holiday surplus, and no other site on the route had cold space.'},
+ {id:'s5',date:'2026-12-03',site:'EX-1',said:null,saidAt:'',loaded:{d:2,f:1,z:0},acc:{d:2,f:0,z:0},ref:{},un:{f:1},known:'dock',warn:'',seen:false,load:'07:00',alt:false,note:'No one had asked about storage. Dairy sat out during distribution.'},
+ {id:'s6',date:'2026-12-08',site:'EX-2',said:{d:5,f:2,z:1},saidAt:'Fri by email',loaded:{d:3,f:2,z:1},acc:{d:3,f:2,z:0},ref:{z:1},un:{},known:'dock',warn:'',seen:false,load:'07:20',alt:true,note:'The freezer failed over the weekend, after the site confirmed.'},
+ {id:'s7',date:'2026-12-11',site:'EX-1',said:{d:2,f:1,z:0},saidAt:'Wed by phone',loaded:{d:2,f:1,z:0},acc:{d:2,f:0,z:0},ref:{f:1},un:{},known:'before',warn:'06:55',via:'Call to dispatch',seen:true,load:'07:30',alt:true,note:'Dispatch heard it, but the load sheet was already printed and another stop had fridge space.'},
+ {id:'s8',date:'2026-12-15',site:'EX-2',said:{d:5,f:2,z:1},saidAt:'Mon by email',loaded:{d:4,f:2,z:0},acc:{d:4,f:2,z:0},ref:{},un:{},known:'',warn:'',seen:false,load:'07:05',alt:false,note:''}
+];
+const EXNAMES={'EX-1':'Example site A, Queens','EX-2':'Example site B, Brooklyn'};
+let store={reports:{},last:null,profiles:{},ledger:null};
+try{store=Object.assign(store,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+store.profiles=store.profiles||{};
+for(const k in SAMPLE_PROFILES)if(!store.profiles[k])store.profiles[k]=JSON.parse(JSON.stringify(SAMPLE_PROFILES[k]));
+if(!store.ledger)store.ledger=SAMPLE_LEDGER.map(r=>({...r,sample:true}));
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}};
+const siteName=id=>PI[id]?`${PI[id].n}, ${PI[id].b}`:(EXNAMES[id]||id);
+
+/* ---------- borough need ---------- */
+const sitesIn={};city.forEach(p=>sitesIn[p.nta]=(sitesIn[p.nta]||0)+1);
+let ranked,B,order,TOPB,zeroAll;
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const computeNeed=()=>{
+ ranked=D.ntas.filter(n=>n.ws!=null);B={};BOROS.forEach(b=>B[b]={ws:[],fi:[],gap:0,top:0});
+ ranked.forEach(n=>{const b=B[n.b];if(!b)return;b.ws.push(n.ws);b.fi.push(n.fi);if(n.gap>0)b.gap+=n.gap;if(n.rk<=40)b.top++});
+ BOROS.forEach(b=>{B[b].aws=avg(B[b].ws);B[b].afi=avg(B[b].fi)});
+ order=[...BOROS].sort((a,b)=>B[b].aws-B[a].aws);TOPB=order[0];
+ zeroAll=ranked.filter(n=>n.gap>0&&!sitesIn[n.c]);
+};
+const bars=(el,rows,w)=>{const m=Math.max(...rows.map(r=>r[1]),1e-9);$(el).innerHTML=rows.map(([l,v,t,c],i)=>`<div class="bar ${c||''}" style="--i:${i}${w?`;grid-template-columns:${w}`:''}"><span>${esc(l)}</span><div style="width:${(100*v/m).toFixed(1)}%"></div><em>${esc(t)}</em></div>`).join('')};
+const renderNeed=()=>{
+ bars('bWs',order.map(b=>[b,B[b].aws,B[b].aws.toFixed(2),b===TOPB?'hi':'']));
+ bars('bTop',order.map(b=>[b,B[b].top,B[b].top,b===TOPB?'hi':'']));
+ bars('bFi',order.map(b=>[b,B[b].afi,B[b].afi.toFixed(1)+'%',b===TOPB?'hi':'']));
+ bars('bGap',order.map(b=>[b,B[b].gap,(B[b].gap/1e6).toFixed(1)+'M',b===TOPB?'hi':'']));
+ $('sNeed').textContent=`${TOPB}: highest need score, ${B[TOPB].top} of the 40 neediest neighborhoods`;
+ $('nYear').textContent=D.gapYear||'2025';
+};
+computeNeed();renderNeed();
+
+/* ---------- cold-storage citations ---------- */
+let y23,yL,YL;
+const renderCold=()=>{
+ YL=+(D.dh.year||2025);
+ const f05=D.dh.f05_year.filter(r=>+r.y>=2022);
+ bars('f05',f05.map(r=>[+r.y>YL?`${r.y} to date`:r.y,+r.n,fmt(+r.n),'ev']));
+ y23=+(f05.find(r=>r.y==='2023')||{}).n||0;yL=+(f05.find(r=>+r.y===YL)||{}).n||0;
+ $('f05n').textContent=`${fmt(yL)} citations in ${YL}${y23?`, ${(yL/y23).toFixed(1)} times the ${fmt(y23)} in 2023`:''}. Data through ${D.dh.last}.`;
+ const ib={};D.dh.insp_boro.forEach(r=>ib[r.boro]=+r.places);
+ const g=D.dh.g02_boro.filter(r=>ib[r.boro]&&BOROS.includes(r.boro)).map(r=>[r.boro,+r.places/ib[r.boro]]).sort((a,b)=>b[1]-a[1]);
+ bars('g02',g.map(([b,v])=>[b,v,Math.round(100*v)+'%','cb']));
+ $('gYear').textContent=$('gYear2').textContent=YL;
+};
+renderCold();
+
+/* ---------- hours blind spots ---------- */
+const hrsWk=p=>p.s.reduce((t,s)=>t+(s[2]-s[1])/60*(s[3]?s[3].length/4.3:1),0);
+const allP=city.filter(pan);
+const coldKnown=Object.keys(store.profiles).filter(id=>!store.profiles[id].sample&&PI[id]&&!PI[id].ext).length;
+const renderFigs=()=>{$('figs').innerHTML=[
+ [`${coldKnown} of ${allP.length}`,'city-listed pantries with cold storage on record','hot'],
+ [fmt(yL),`cold-storage equipment citations at food businesses in ${YL}${y23?`, up from ${y23} in 2023`:''}`],
+ [B[TOPB].afi.toFixed(1)+'%',`food insecure in ${the(TOPB)}, highest in the city`],
+ [Math.round(100*allP.filter(p=>p.s.some(s=>s[2]>1020)).length/allP.length)+'%','of pantries open after 5pm on any day']
+].map(([a,b,c])=>`<div class="${c||''}"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('');};
+renderFigs();
+let bsel=TOPB;
+const blind=()=>{
+ const ps=allP.filter(p=>bsel==='All'||p.b===bsel);
+ const day=DN.map((d,i)=>ps.filter(p=>p.s.some(s=>s[0]===i)).length),mn=Math.min(...day);
+ bars('bDay',DN.map((d,i)=>[d,day[i],day[i],day[i]===mn?'ev':'']));
+ const lo=[...DN.keys()].sort((a,b)=>day[a]-day[b]).slice(0,2).map(i=>DN[i]);
+ $('dayNote').textContent=`${ps.length} pantries. ${lo[0]} and ${lo[1]} leave the fewest doors open.`;
+ const hrs=[];for(let h=7;h<=21;h++){const c=ps.filter(p=>p.s.some(s=>s[0]<5&&s[1]<=h*60&&s[2]>h*60)).length;hrs.push([hm(h*60),c,c,h>=17?'ev':''])}
+ bars('bHour',hrs);
+ const ev=ps.filter(p=>p.s.some(s=>s[2]>1020)).length;
+ $('hourNote').textContent=`Only ${ev} of ${ps.length} are open after 5pm on any day.`;
+ const nw=ps.filter(p=>p.s.length&&p.s.every(s=>s[3])).length,sh=ps.filter(p=>hrsWk(p)<3).length,we=ps.filter(p=>p.s.some(s=>s[0]>=5)).length;
+ $('freq').innerHTML=[[nw,'open only some weeks of the month'],[sh,'open under 3 hours a week'],[ps.length-we,'never open on a weekend']].map(([v,t])=>`<p><span class="big">${Math.round(100*v/Math.max(ps.length,1))}%</span> ${t} <span class="meta">(${v})</span></p>`).join('');
+ const z=zeroAll.filter(n=>bsel==='All'||n.b===bsel).sort((a,b)=>a.rk-b.rk);
+ $('zero').innerHTML=z.length?z.map(n=>`<tr><td>${esc(n.n)}</td><td>${esc(n.b)}</td><td class="n">${n.rk}</td><td class="n">${n.fi}%</td></tr>`).join(''):'<tr><td colspan="4">None in this borough.</td></tr>';
+ $('btabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.b===bsel));
+};
+$('btabs').innerHTML=[...order,'All'].map(b=>`<button type="button" data-b="${b}">${b}</button>`).join('');
+$('btabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){bsel=b.dataset.b;blind()}});
+blind();
+$('src').innerHTML=Object.values(D.meta).map(s=>`<li>${esc(s)}</li>`).join('');
+
+/* ---------- map ---------- */
+const svg=$('map');
+let layer='need',focus=null,route=[],planAt=0,held=[];
+const shade=ws=>ws==null?'var(--land)':ws<4?'var(--n0)':ws<5?'var(--n1)':ws<6?'var(--n2)':ws<7?'var(--n3)':'var(--n4)';
+const box={};P.forEach(p=>{const b=box[p.b]||(box[p.b]=[1e9,1e9,-1e9,-1e9]);b[0]=Math.min(b[0],p.x);b[1]=Math.min(b[1],p.y);b[2]=Math.max(b[2],p.x);b[3]=Math.max(b[3],p.y)});
+const [dx,dy]=proj(DEPOT.lon,DEPOT.lat);
+const getDate=()=>{const [y,m,d]=($('date').value||'').split('-').map(Number);return y?new Date(y,m-1,d):new Date()};
+const openOn=(p,dt)=>{const d=(dt.getDay()+6)%7,wk=Math.ceil(dt.getDate()/7);return p.s.filter(s=>s[0]===d&&(!s[3]||s[3].includes(wk)))};
+const coldState=id=>{const pr=store.profiles[id];if(!pr)return 'unk';const c=(pr.cap.fridge||0)+(pr.cap.freezer||0);if(!c)return 'none';return (pr.free.fridge||0)+(pr.free.freezer||0)>0?'cold':'coldfull'};
+const view=()=>{let x0=0,y0=0,w=D.W,h=D.H;
+ if(focus&&PI[focus]){const p=PI[focus],s=110;x0=p.x-s/2;y0=p.y-s/2;w=h=s}
+ else{const bo=$('boro').value;if(bo!=='Any'&&box[bo]){const q=box[bo],pad=30;x0=Math.min(q[0],dx)-pad;y0=Math.min(q[1],dy)-pad;w=Math.max(q[2],dx)-x0+pad;h=Math.max(q[3],dy)-y0+pad;const s=Math.max(w,h);x0-=(s-w)/2;y0-=(s-h)/2;w=h=s}}
+ svg.setAttribute('viewBox',`${x0} ${y0} ${w} ${h}`);return w/D.W};
+const KEYS={need:'<span><i style="background:var(--n0)"></i>Lower need</span><span><i style="background:var(--n4)"></i>Highest need</span><span><i style="background:var(--ink);border-radius:50%"></i>Open that day</span><span><i style="border:1.5px solid var(--mute);border-radius:50%"></i>Closed</span><span><i style="background:var(--acc)"></i>Route</span>',
+ cold:'<span><i style="background:var(--cold);border-radius:50%"></i>Cold space free</span><span><i style="border:2px solid var(--cold);border-radius:50%"></i>Cold full</span><span><i style="background:var(--ink);border-radius:50%"></i>Dry only</span><span><i style="border:1.5px solid var(--mute);border-radius:50%"></i>Never reported</span>'};
+const draw=()=>{
+ const dt=getDate(),k=view(),r=Math.max(1.1,3.2*k);
+ $('key').innerHTML=KEYS[layer];
+ const labs=focus?'':BOROS.map(b=>{const q=box[b];return `<text class="blab" x="${(q[0]+q[2])/2}" y="${(q[1]+q[3])/2}" style="font-size:${Math.max(5,15*k)}px">${b}</text>`}).join('');
+ const dots=P.filter(p=>$('sk').checked||pan(p)||p.ext).map(p=>{let c;
+  if(layer==='cold'){const s=coldState(p.id);c=s==='unk'?'unk':s==='none'?'':s}else c=openOn(p,dt).length?'':'off';
+  return `<circle class="dot ${c}" data-p="${esc(p.id)}" cx="${p.x}" cy="${p.y}" r="${p.ext?r*1.3:r}" style="stroke-width:${0.7*k}"/>`}).join('');
+ const L=PI[LP];
+ const lp=`<circle class="lpring" cx="${L.x}" cy="${L.y}" r="${r*3}" style="stroke-width:${1.6*k}"/><text class="lp" x="${L.x+r*3.6}" y="${L.y+r}" style="font-size:${Math.max(4,13*k)}px;stroke-width:${3*k}px">Louise's Pantry</text>`;
+ const rt=route.length?`<polyline class="rt" style="stroke-width:${2.4*k};stroke-dasharray:${6*k} ${4*k}" points="${[[dx,dy],...route.map(s=>[s.p.x,s.p.y])].map(a=>a.join(',')).join(' ')}"/>`+route.map((s,i)=>`<g class="stop"><circle cx="${s.p.x}" cy="${s.p.y}" r="${8*k}" style="stroke-width:${1.4*k}"/><text x="${s.p.x}" y="${s.p.y}" style="font-size:${9*k}px">${i+1}</text></g>`).join(''):'';
+ svg.innerHTML=D.ntas.map(n=>`<path class="nta" data-c="${n.c}" d="${n.p}" style="fill:${layer==='cold'?(n.ws==null?'var(--land)':'var(--n0)'):shade(n.ws)};stroke-width:${0.6*k}"/>`).join('')+labs+dots+rt+lp+
+  `<rect class="depot" x="${dx-6*k}" y="${dy-6*k}" width="${12*k}" height="${12*k}" style="stroke-width:${1.4*k}"><title>${esc(DEPOT.n)}</title></rect>`;
+};
+svg.addEventListener('click',e=>{
+ const t=e.target;
+ if(t.dataset.p){const p=PI[t.dataset.p],n=N[p.nta]||{};$('info').innerHTML=`<b>${esc(p.n)}</b><br>${esc(p.a)}, ${esc(p.b)}. Hours: ${esc(p.h)}${n.rk?`<br>${esc(n.n)}, need rank ${n.rk} of ${ranked.length}`:''}`;showCard(t.dataset.p,innerWidth>=960)}
+ else if(t.dataset.c){const n=N[t.dataset.c];$('info').innerHTML=`<b>${esc(n.n)}</b>, ${esc(n.b)}<br>`+(n.ws==null?'No food need estimate (park, airport or non-residential).':`Need rank ${n.rk} of ${ranked.length}. ${n.fi}% food insecure. ${n.gap>0?fmt(n.gap)+' lbs a year unmet.':'Supply meets estimated need.'} ${sitesIn[n.c]||0} listed sites.`)}
+});
+const setLayer=l=>{layer=l;$('layers').querySelectorAll('[data-l]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.l===l))};
+$('layers').addEventListener('click',e=>{const b=e.target.closest('button[data-l]');if(!b)return;setLayer(b.dataset.l);draw()});
+$('lpbtn').onclick=()=>{focus=LP;setLayer('cold');draw();showCard(LP,true)};
+$('allbtn').onclick=()=>{focus=null;$('boro').value='Any';draw()};
+
+/* ---------- storage card ---------- */
+const CL=[['dry','Dry','d'],['fridge','Fridge','f'],['freezer','Freezer','z']];
+let cardId=LP;
+$('sites').innerHTML=P.filter(p=>pan(p)||p.ext).map(p=>`<option value="${esc(p.n)} (${esc(p.id)})">`).join('');
+const idFrom=v=>{const m=/\(([^)]+)\)\s*$/.exec(v||'');return m&&PI[m[1]]?m[1]:null};
+const askText=p=>`Hi ${p.n}, City Harvest dispatch here. Before we load your delivery, how much space do you have today?\nDry: _ free of _ pallets\nFridge: _ free of _\nFreezer: _ free of _\nAny plans to add a fridge, freezer or soup kitchen?`;
+const canTake=pr=>CL.map(([k,l])=>`${pr.free[k]??'?'} ${l.toLowerCase()}`).join(', ');
+const cardText=(p,pr)=>`${p.n}, ${p.a}, ${p.b}\nCan take today: ${pr?canTake(pr):'storage not reported'}\nHours: ${p.h}${pr&&pr.plans.length?`\nPlans: ${pr.plans.join('; ')}`:''}`;
+const showCard=(id,open)=>{
+ cardId=id;const p=PI[id],pr=store.profiles[id],n=N[p.nta]||{};
+ $('site').value=`${p.n} (${p.id})`;$('sStore').textContent=p.n;
+ const comp=([k,l])=>{const cap=pr?.cap[k],free=pr?.free[k],c=k!=='dry';
+  if(cap==null)return `<div class="comp u"><h4>${l}</h4><big>?</big><small>Not reported</small></div>`;
+  if(cap===0)return `<div class="comp${c?' c':''}"><h4>${l}</h4><big>None</big><small>No ${l.toLowerCase()} storage</small></div>`;
+  const fr=free??0;return `<div class="comp${c?' c':''}"><h4>${l}</h4><big>${fr} free</big><small>of ${cap} pallets</small><div class="slots">${Array.from({length:Math.min(cap,24)},(_,i)=>`<i class="${i<cap-fr?'f':''}"></i>`).join('')}</div></div>`};
+ const sk={yes:'Runs a soup kitchen',planned:'Plans to add a soup kitchen',no:'No soup kitchen'}[pr?.sk]||'Soup kitchen: not reported';
+ $('card').innerHTML=`<h3>${esc(p.n)}</h3><p class="meta">${esc(p.a)}, ${esc(p.b)} ${esc(p.z)}. ${esc(p.ph)}<br>Hours: ${esc(p.h)}${n.rk?`<br>${esc(n.n)}, need rank ${n.rk} of ${ranked.length}, ${sitesIn[p.nta]||0} city-listed sites in the neighborhood`:''}</p>
+ ${p.ext?`<div class="note">Not on the city's emergency food list, so tools built on that list miss it. Source: ${esc(p.ext)}.</div>`:''}
+ ${pr?.sample?'<div class="note"><b>Illustrative example.</b> These storage numbers and plans show how the card works. They were not reported by this site.</div>':''}
+ <p class="today">${pr?`Can take today: ${esc(canTake(pr))}`:'Storage never reported.'}</p>
+ <div class="fridge">${CL.map(comp).join('')}</div>
+ <div class="chips"><span class="chip">${esc(sk)}</span>${(pr?.plans||[]).map(x=>`<span class="chip c">Adding: ${esc(x)}</span>`).join('')}</div>
+ ${pr?`<p class="meta">Updated ${esc(dstr(pr.at))} by ${esc(pr.by)}</p>`:''}
+ <div class="acts"><a class="btn wa" target="_blank" rel="noopener" href="${esc(wa(askText(p)))}">Ask on WhatsApp</a><a class="btn" target="_blank" rel="noopener" href="${esc(wa(cardText(p,pr)))}">Share card</a><button type="button" id="edBtn">Edit storage</button></div>
+ <form id="ed" hidden>${CL.map(([k,l])=>`<div class="row"><div><label for="cap_${k}">${l} capacity</label><input type="number" min="0" id="cap_${k}" value="${pr?.cap[k]??''}"></div><div><label for="free_${k}">${l} free today</label><input type="number" min="0" id="free_${k}" value="${pr?.free[k]??''}"></div></div>`).join('')}
+ <label for="ed_sk">Soup kitchen</label><select id="ed_sk"><option value="">Not reported</option>${['yes','planned','no'].map(v=>`<option value="${v}"${pr?.sk===v?' selected':''}>${{yes:'Runs one',planned:'Planning one',no:'None'}[v]}</option>`).join('')}</select>
+ <label for="ed_pl" style="margin-top:10px">Plans to add (one per line)</label><textarea id="ed_pl">${esc((pr?.plans||[]).join('\n'))}</textarea>
+ <div class="acts"><button type="submit" class="go">Save</button></div></form>`;
+ if(open){$('aStore').open=true;$('aStore').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})}
+};
+$('card').addEventListener('click',e=>{if(e.target.id==='edBtn')$('ed').hidden=!$('ed').hidden});
+$('card').addEventListener('submit',e=>{e.preventDefault();const num=i=>{const v=$(i).value;return v===''?null:Math.max(0,+v)};
+ const cap={},free={};CL.forEach(([k])=>{cap[k]=num('cap_'+k);free[k]=num('free_'+k);if(cap[k]!=null&&free[k]!=null&&free[k]>cap[k])free[k]=cap[k]});
+ store.profiles[cardId]={cap,free,sk:$('ed_sk').value||null,plans:$('ed_pl').value.split('\n').map(s=>s.trim()).filter(Boolean),at:Date.now(),by:'Dispatch edit'};
+ save();showCard(cardId);draw();checkNew();toast('Storage saved')});
+$('site').addEventListener('change',()=>{const id=idFrom($('site').value);if(id){showCard(id);focus=id;draw()}});
+
+/* ---------- WhatsApp check-in ---------- */
+const TPL="CHECK-IN [site name]\ndry 3/4\nfridge 1/2\nfreezer none\nadding: [fridge, freezer or soup kitchen, and when]";
+$('tpl').textContent=TPL;$('waTpl').href=wa(TPL);
+$('cpTpl').onclick=()=>copy(TPL,'Template copied');
+$('wsite').innerHTML=P.filter(p=>pan(p)||p.ext).sort((a,b)=>(b.ext?1:0)-(a.ext?1:0)||a.n.localeCompare(b.n)).map(p=>`<option value="${esc(p.id)}">${esc(p.n)}, ${esc(p.b)}</option>`).join('');
+$('wsite').value=LP;
+$('wmsg').value="[12/16/26, 6:40 AM] Louise BX: Morning! fridge full today, a grocery donation came in last night. dry 3/4. freezer none. adding a chest freezer in spring. soup kitchen night planned for Thursdays";
+const parseMsg=txt=>{
+ const out={cap:{},free:{},plans:[],sk:null,at:null};
+ const ts=/\[(\d{1,2})\/(\d{1,2})\/(\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?\]/i.exec(txt);
+ if(ts){let y=+ts[3];if(y<100)y+=2000;let h=+ts[4]%12;if(/p/i.test(ts[6]||''))h+=12;if(!ts[6])h=+ts[4];out.at=new Date(y,+ts[1]-1,+ts[2],h,+ts[5]).getTime()}
+ const body=txt.replace(/^\s*\[[^\]]*\]\s*[^:]{0,40}:\s*/,'');
+ const RX={dry:/\b(dry|shelf|shelves)\b/i,fridge:/\b(fridge|fridges|cooler|refrigerat\w*|chilled)\b/i,freezer:/\b(freezer|freezers|frozen)\b/i};
+ for(const c of body.split(/[.\n;!]+/).map(s=>s.trim()).filter(Boolean)){
+  if(/soup kitchen/i.test(c)){out.sk=/\b(no|not|none)\b/i.test(c)?'no':/(plan|start|add|soon|open|next|will)/i.test(c)?'planned':'yes';continue}
+  if(/\b(adding|add|getting|buying|install\w*|plan\w*|new|ordering)\b/i.test(c)){out.plans.push(c.replace(/^(adding|add)\s*:?\s*/i,''));continue}
+  for(const k in RX){if(!RX[k].test(c))continue;
+   let m;if((m=/(\d+)\s*\/\s*(\d+)/.exec(c))){out.free[k]=+m[1];out.cap[k]=+m[2]}
+   else if(/\bfull\b/i.test(c))out.free[k]=0;
+   else if(/\b(none|no)\b/i.test(c)){out.free[k]=0;out.cap[k]=0}
+   else if(/\b(broken|down|out)\b/i.test(c))out.free[k]=0;
+   else if((m=/(\d+)/.exec(c)))out.free[k]=+m[1];
+  }
+ }
+ return out;
+};
+let pending=null;
+$('parse').onclick=()=>{
+ const id=$('wsite').value,r=parseMsg($('wmsg').value);pending={id,r};
+ const lines=[...CL.filter(([k])=>k in r.free||k in r.cap).map(([k,l])=>`${l}: ${r.free[k]??'?'} free${r.cap[k]!=null?` of ${r.cap[k]}`:''}`),...r.plans.map(x=>`Plans: ${x}`),r.sk?`Soup kitchen: ${{yes:'runs one',planned:'planning one',no:'none'}[r.sk]}`:'',r.at?`Sent ${dstr(r.at)}`:''].filter(Boolean);
+ $('parsed').innerHTML=lines.length?`<div class="note"><b>Understood for ${esc(PI[id].n)}</b><br>${lines.map(esc).join('<br>')}</div><div class="acts"><button type="button" class="go" id="apply">Save to storage card</button></div>`:'<p class="warn">Nothing recognised. Try words like "fridge full" or "dry 3/4".</p>';
+};
+$('parsed').addEventListener('click',e=>{if(e.target.id!=='apply'||!pending)return;
+ const {id,r}=pending,old=store.profiles[id]||{cap:{dry:null,fridge:null,freezer:null},free:{dry:null,fridge:null,freezer:null},plans:[],sk:null};
+ const cap={...old.cap},free={...old.free};
+ CL.forEach(([k])=>{if(k in r.cap)cap[k]=r.cap[k];if(k in r.free)free[k]=r.free[k];if(cap[k]!=null&&free[k]!=null&&free[k]>cap[k])cap[k]=free[k]});
+ store.profiles[id]={cap,free,sk:r.sk||old.sk||null,plans:r.plans.length?r.plans:(old.plans||[]),at:r.at||Date.now(),by:'WhatsApp'};
+ save();showCard(id,true);draw();checkNew();pending=null;$('parsed').innerHTML='';toast('Saved. The next plan will use it.');
+});
+
+/* ---------- planner ---------- */
+const TYPES=['Produce','Dry goods','Bread','Dairy','Frozen','Protein (chilled)'];
+const TK={Dairy:'fridge','Protein (chilled)':'fridge',Frozen:'freezer'};
+const kOf=t=>TK[t]||'dry';
+let pals=store.last?.pals||[['Produce',5],['Dry goods',3],['Dairy',3],['Frozen',1]];
+const drawPals=()=>{$('pals').innerHTML=pals.map((p,i)=>`<div class="pal"><select id="pt${i}" data-i="${i}" aria-label="Pallet type">${TYPES.map(t=>`<option${t===p[0]?' selected':''}>${t}</option>`).join('')}</select><input id="pc${i}" data-i="${i}" type="number" min="0" max="26" value="${p[1]}" aria-label="Pallets"><button type="button" data-x="${i}" aria-label="Remove">×</button></div>`).join('')};
+$('pals').addEventListener('input',e=>{const i=+e.target.dataset.i;if(Number.isNaN(i)||!pals[i])return;if(e.target.tagName==='SELECT')pals[i][0]=e.target.value;else pals[i][1]=Math.max(0,+e.target.value||0)});
+$('pals').addEventListener('click',e=>{const x=e.target.dataset.x;if(x!=null){pals.splice(+x,1);drawPals()}});
+$('addpal').onclick=()=>{pals.push(['Bread',1]);drawPals()};
+$('boro').innerHTML=[...order.map((b,i)=>`<option value="${b}">${b}${i===0?' (highest need)':''}</option>`),'<option value="Any">Any borough</option>'].join('');
+{const t=new Date(),wd=(t.getDay()+6)%7,add=(2-wd+7)%7,d=new Date(t.getFullYear(),t.getMonth(),t.getDate()+add);$('date').value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+if(store.last){['boro','dep','shift','stops','driver'].forEach(k=>{if(store.last[k]!=null)$(k).value=store.last[k]});$('sk').checked=!!store.last.sk}
+const km=(a,b)=>{const R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r;return 2*R*Math.asin(Math.sqrt(Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2))*1.3};
+const mins=(a,b)=>km(a,b)/18*60;
+const plan=()=>{
+ focus=null;
+ const dt=getDate(),bo=$('boro').value,start=hhmm($('dep').value||'07:00');
+ const end=start+60*Math.max(1,+$('shift').value||6),maxS=Math.max(1,+$('stops').value||5);
+ const pool=[];pals.forEach(([t,c])=>{for(let i=0;i<c;i++)pool.push(t)});
+ const total=pool.length,coldN=pool.filter(t=>kOf(t)!=='dry').length;
+ const wsMax=Math.max(...ranked.map(n=>n.ws)),wsMin=Math.min(...ranked.map(n=>n.ws));
+ let cand=P.filter(p=>($('sk').checked||pan(p)||p.ext)&&(bo==='Any'||p.b===bo)&&openOn(p,dt).length&&!(store.reports[p.id]?.closedDays||[]).includes(dt.getDay()));
+ const out=[];let pos=DEPOT,t=start;
+ while(out.length<Math.min(maxS,total)&&cand.length){
+  let best=null;
+  for(const p of cand){
+   const arr=t+mins(pos,p),pr=store.profiles[p.id];
+   const coldFree=pr?(pr.free.fridge||0)+(pr.free.freezer||0):null;
+   for(const s of openOn(p,dt)){
+    const at=Math.max(arr,s[1]);if(at+20>s[2]||at+20>end)continue;
+    const n=N[p.nta]||{},need=n.ws!=null?(n.ws-wsMin)/(wsMax-wsMin):.3;
+    let sc=need*1.2+.3/(sitesIn[p.nta]||1)-(at-t)/60*.5-(store.reports[p.id]?.full?.3:0);
+    if(coldN&&coldFree>0)sc+=.4;if(coldN&&coldFree===0)sc-=.15;
+    if(!best||sc>best.sc)best={p,sc,at,s,need,pr};
+   }
+  }
+  if(!best)break;
+  out.push(best);cand=cand.filter(p=>p!==best.p);pos=best.p;t=best.at+20;
+ }
+ const w=out.map(s=>.4+s.need),ws=w.reduce((a,b)=>a+b,0);
+ out.forEach((s,i)=>{s.n=Math.max(1,Math.round(total*w[i]/ws));s.load=[];s.room={};CL.forEach(([k])=>s.room[k]=s.pr&&s.pr.free[k]!=null?s.pr.free[k]:Infinity)});
+ const fits=(s,t,soft)=>s.room[kOf(t)]>0&&(soft||s.load.length<s.n);
+ const rest=[...pool.filter(t=>kOf(t)!=='dry'),...pool.filter(t=>kOf(t)==='dry')];
+ held=[];
+ for(const t of rest){
+  const k=kOf(t);
+  const known=out.filter(s=>s.room[k]!==Infinity&&fits(s,t,false));
+  const unk=out.filter(s=>s.room[k]===Infinity&&fits(s,t,false));
+  const soft=out.filter(s=>fits(s,t,true)).sort((a,b)=>a.load.length-b.load.length);
+  const tgt=(k!=='dry'?known[0]||unk[0]:unk[0]||known[0])||soft[0];
+  if(tgt){tgt.load.push(t);tgt.room[k]--}else held.push(t);
+ }
+ route=out.filter(s=>s.load.length);planAt=Date.now();
+ store.last={pals,boro:bo,dep:$('dep').value,shift:$('shift').value,stops:$('stops').value,driver:$('driver').value,sk:$('sk').checked};save();
+ render();draw();
+};
+const loadTxt=s=>{const c={};s.load.forEach(x=>c[x]=(c[x]||0)+1);return Object.entries(c)};
+const render=()=>{
+ const dt=getDate(),placed=route.reduce((a,s)=>a+s.load.length,0);
+ $('sPlan').textContent=route.length?`${route.length} stops, ${placed} pallets placed${held.length?`, ${held.length} held`:''}`:'No open site fits this window';
+ $('sum').innerHTML=route.length?`<p>${esc(dt.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}))}: ${route.length} stops, ${placed} of ${placed+held.length} pallets placed. Leaves ${esc(DEPOT.n)}.</p>${held.length?`<p class="warn">Hold at depot: ${held.length} pallet${held.length>1?'s':''} (${esc([...new Set(held)].join(', '))}). No stop on this run has room for ${held.length>1?'them':'it'}. That is a capacity problem, not a messaging one.</p>`:''}`:'<p class="warn">No pantry is open in that window on that date. Try another day, an earlier start, or Any borough.</p>';
+ $('man').innerHTML=route.map((s,i)=>{
+  const p=s.p,n=N[p.nta]||{},rp=store.reports[p.id]||{},pr=s.pr;
+  const unkCold=s.load.some(x=>kOf(x)!=='dry')&&(!pr||s.load.some(x=>kOf(x)!=='dry'&&pr.free[kOf(x)]==null));
+  return `<details class="sub2${rp.deliveredOn===$('date').value?' done':''}"${i===0?' open':''}><summary><span class="st"><span class="num">${i+1}</span>${esc(p.n)}</span><span class="meta">About ${hm(s.at)}, ${s.load.length} pallets</span></summary>
+  <p class="meta">${esc(p.a)}, ${esc(p.b)}${n.n?`. ${esc(n.n)}, need rank ${n.rk}`:''}<br>Open ${hm(s.s[1])} to ${hm(s.s[2])}. ${esc(p.ph)}</p>
+  <div class="chips">${loadTxt(s).map(([k,v])=>`<span class="chip${kOf(k)!=='dry'?' c':''}">${v} × ${esc(k)}</span>`).join('')}</div>
+  <p class="meta">Site's storage: ${pr?esc(canTake(pr))+' free'+(pr.sample?' (example)':''):'never reported'}</p>
+  ${unkCold?'<p class="warn">Cold pallets to a site with unknown storage. Confirm on WhatsApp before loading.</p>':''}
+  <div class="acts"><a class="btn wa" target="_blank" rel="noopener" href="${esc(wa(askText(p)))}">Confirm space</a>${[['delivered','Delivered'],['closed','Closed on arrival'],['full','At capacity']].map(([k,l])=>`<button type="button" data-r="${k}" data-id="${esc(p.id)}">${l}${k!=='delivered'&&rp[k]?' ('+rp[k]+')':''}</button>`).join('')}</div></details>`}).join('');
+ $('waMan').href=wa(manifest());checkNew();
+};
+const checkNew=()=>{const fresh=route.filter(s=>{const pr=store.profiles[s.p.id];return pr&&!pr.sample&&pr.at>planAt});
+ $('newmsg').innerHTML=fresh.length?`<div class="alert"><b>New check-in since this plan:</b> ${fresh.map(s=>esc(s.p.n)).join(', ')}. Re-plan before loading.<div class="acts"><button type="button" class="go" id="replan">Re-plan now</button></div></div>`:''};
+$('newmsg').addEventListener('click',e=>{if(e.target.id==='replan')plan()});
+$('man').addEventListener('click',e=>{
+ const b=e.target.closest('button[data-r]');if(!b)return;
+ const r=store.reports[b.dataset.id]||(store.reports[b.dataset.id]={}),k=b.dataset.r;
+ if(k==='delivered'){r.deliveredOn=$('date').value;r.delivered=(r.delivered||0)+1}
+ else{r[k]=(r[k]||0)+1;if(k==='closed')r.closedDays=[...new Set([...(r.closedDays||[]),getDate().getDay()])]}
+ save();render();draw();toast(k==='delivered'?'Marked delivered':'Report saved for future runs');
+});
+const manifest=()=>{const dt=getDate();return [`City Harvest run, ${dt.toLocaleDateString('en-US')}${$('driver').value?', '+$('driver').value:''}`,`Leave ${DEPOT.n} at ${hm(hhmm($('dep').value||'07:00'))}`,
+ ...route.map((s,i)=>`${i+1}. ${s.p.n}, ${s.p.a}, ${s.p.b} ${s.p.z}\n   ETA ${hm(s.at)} (open ${hm(s.s[1])} to ${hm(s.s[2])}), ${s.p.ph}\n   ${loadTxt(s).map(([k,v])=>v+' x '+k).join(', ')}`),...(held.length?[`Hold at depot: ${held.length} pallets`]:[])].join('\n')};
+$('copy').onclick=()=>route.length?copy(manifest(),'Manifest copied'):toast('Plan a route first');
+$('f').addEventListener('submit',e=>{e.preventDefault();plan()});
+['date','boro','sk'].forEach(i=>$(i).addEventListener('change',plan));
+
+/* ---------- delivery ledger ---------- */
+const sum=o=>o?(o.d||0)+(o.f||0)+(o.z||0):0;
+const CAUSE={
+ missed:['Warning missed','The site warned before loading and dispatch did not see it.','Claude can watch the WhatsApp, SMS and email inboxes through connectors, match each message to that morning\'s loads, and hold the load sheet when a site reports it is full.'],
+ capacity:['Real capacity limit','Everyone knew before loading and no other stop had room.','Not a messaging problem. Fix with storage: refrigeration grants, a shared cold hub, or smaller, more frequent drops.'],
+ routing:['Known in time, not rerouted','Dispatch knew before loading and another site had space.','Rule: cold pallets only go to sites with confirmed cold space. The planner now does this.'],
+ overload:['Loaded past what the site said','The site was clear about its limit; the truck carried more.','Cap each stop at the site\'s stated space. The planner now holds extra pallets at the depot.'],
+ unknown:['Never asked','No one recorded the site\'s storage.','Ask once, then keep it fresh with the WhatsApp check-in.'],
+ late:['Changed after confirming','The site confirmed, then something broke or filled with no warning.','Same-morning check-in about 2 hours before loading.'],
+ clean:['All accepted','','']};
+const causeOf=r=>{if(!sum(r.ref)&&!sum(r.un))return 'clean';if(!r.said)return 'unknown';
+ if(r.warn&&hhmm(r.warn)<hhmm(r.load)&&!r.seen)return 'missed';
+ if(r.known==='before')return r.alt?'routing':'capacity';
+ if(['d','f','z'].some(k=>(r.loaded[k]||0)>(r.said[k]||0)))return 'overload';return 'late'};
+const ledger=()=>{
+ const L=store.ledger,anyS=L.some(r=>r.sample);
+ const tot=k=>L.reduce((a,r)=>a+sum(r[k]),0),lost=tot('ref')+tot('un');
+ $('sLedger').textContent=`${L.length} deliveries${anyS?' (sample)':''}, ${lost} pallets refused or unusable`;
+ $('ledHead').innerHTML=`${anyS?'<div class="note"><b>Sample records.</b> They show how the ledger sorts causes. Import your delivery records below to replace them.</div>':''}
+ <div class="figs"><div><b>${tot('loaded')}</b><span>pallets loaded</span></div><div><b>${tot('acc')}</b><span>accepted</span></div><div class="hot"><b>${tot('ref')}</b><span>refused at the door</span></div><div class="hot"><b>${tot('un')}</b><span>taken but could not be used</span></div></div>`;
+ const by={};L.forEach(r=>{const c=causeOf(r);if(c!=='clean')by[c]=(by[c]||0)+sum(r.ref)+sum(r.un)});
+ const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]);
+ if(rows.length)bars('causeBars',rows.map(([c,v])=>[CAUSE[c][0],v,v,c==='missed'?'ev':c==='capacity'?'hi':'']),'minmax(0,11em) minmax(0,1fr) 2.5em');else $('causeBars').innerHTML='<p class="meta">No pallets lost in these records.</p>';
+ $('fixes').innerHTML=rows.map(([c])=>`<details class="sub2"><summary><b>${esc(CAUSE[c][0])}</b><br><span class="meta">${esc(CAUSE[c][1])}</span></summary><p>${esc(CAUSE[c][2])}</p></details>`).join('');
+ $('recs').innerHTML=[...L].sort((a,b)=>b.date.localeCompare(a.date)).map(r=>{const c=causeOf(r);
+  const tl=[r.saidAt&&r.said&&`Site said it could take ${CL.map(([,l,s])=>`${r.said[s]||0} ${l.toLowerCase()}`).join(', ')} (${r.saidAt})`,
+   !r.said&&'No storage on record for this site',
+   r.warn&&{t:`${hm(hhmm(r.warn))}: site warned (${r.via||'message'})${r.seen?', seen by dispatch':', not seen by dispatch'}`},
+   r.load&&`${hm(hhmm(r.load))}: truck loaded`,
+   (sum(r.ref)||sum(r.un))&&{t:r.known==='before'?'Gap was known before loading':'Gap found at the door'}].filter(Boolean);
+  return `<details class="sub2"><summary><span class="meta">${esc(new Date(r.date+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}))}</span> <b>${esc(siteName(r.site))}</b><br><span class="cause ${c}">${esc(CAUSE[c][0])}</span></summary>
+  <div class="scroll"><table><thead><tr><th>Pallets</th>${CL.map(([,l])=>`<th class="n">${l}</th>`).join('')}</tr></thead><tbody>
+  ${[['Site said it could take','said'],['Loaded','loaded'],['Accepted','acc'],['Refused','ref'],['Could not use','un']].map(([l,k])=>`<tr><td>${l}</td>${CL.map(([,,s])=>`<td class="n">${k==='said'?(r.said?(r.said[s]||0):'?'):(r[k]?.[s]||0)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  <ul class="tl">${tl.map(x=>typeof x==='string'?`<li>${esc(x)}</li>`:`<li class="k">${esc(x.t)}</li>`).join('')}</ul>
+  ${r.note?`<p class="meta">${esc(r.note)}</p>`:''}${r.sample?'<p class="meta">Sample record.</p>':''}</details>`}).join('')||'<p class="meta">No records yet. Import below.</p>';
+};
+const COLS=['date','site_id','said_d','said_f','said_z','loaded_d','loaded_f','loaded_z','accepted_d','accepted_f','accepted_z','refused_d','refused_f','refused_z','unusable_d','unusable_f','unusable_z','gap_known','warn_time','warn_via','warn_seen','load_time','other_site_had_space','note'];
+$('csvTpl').textContent=COLS.join(',')+'\n2026-12-09,LP-BX,4,2,0,2,2,0,2,1,0,0,1,0,0,0,0,before,06:40,WhatsApp,no,07:15,yes,Fridge filled overnight';
+$('cpCsv').onclick=()=>copy(COLS.join(','),'Header copied');
+const csvRows=t=>{const rows=[];let row=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){f+='"';i++}else if(c==='"')q=false;else f+=c}else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}if(f||row.length){row.push(f);rows.push(row)}return rows.filter(r=>r.some(x=>x.trim()))};
+$('imp').onclick=()=>{
+ const rows=csvRows($('csv').value);if(!rows.length){$('impMsg').textContent='Nothing to import.';return}
+ const h=rows[0].map(x=>x.trim().toLowerCase()),hasH=h.includes('date'),data=hasH?rows.slice(1):rows,ix=k=>hasH?h.indexOf(k):COLS.indexOf(k);
+ const g=(r,k)=>{const i=ix(k);return i<0?'':(r[i]||'').trim()},n=(r,k)=>Math.max(0,+g(r,k)||0),yes=v=>/^(y|yes|true|1)$/i.test(v);
+ const trip=(r,p)=>({d:n(r,p+'_d'),f:n(r,p+'_f'),z:n(r,p+'_z')});
+ let ok=0,bad=0;const add=[];
+ data.forEach((r,i)=>{const d=g(r,'date');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!g(r,'site_id')){bad++;return}
+  const saidBlank=['said_d','said_f','said_z'].every(k=>g(r,k)==='');
+  add.push({id:'i'+Date.now()+'_'+i,date:d,site:g(r,'site_id'),said:saidBlank?null:trip(r,'said'),saidAt:saidBlank?'':'as recorded',loaded:trip(r,'loaded'),acc:trip(r,'accepted'),ref:trip(r,'refused'),un:trip(r,'unusable'),known:g(r,'gap_known').toLowerCase(),warn:g(r,'warn_time'),via:g(r,'warn_via'),seen:yes(g(r,'warn_seen')),load:g(r,'load_time'),alt:yes(g(r,'other_site_had_space')),note:g(r,'note')});ok++});
+ if(!ok){$('impMsg').textContent=`No rows imported. ${bad} row${bad===1?'':'s'} lacked a date (YYYY-MM-DD) or site id.`;return}
+ store.ledger=[...store.ledger.filter(r=>!r.sample),...add];save();ledger();
+ $('impMsg').textContent=`Imported ${ok} record${ok===1?'':'s'}${bad?`, skipped ${bad} without a date or site id`:''}. Sample records removed.`;
+};
+$('clr').onclick=()=>{store.ledger=store.ledger.filter(r=>!r.sample);save();ledger();toast('Sample records removed')};
+
+/* ---------- live NYC Open Data ---------- */
+const SODA='https://data.cityofnewyork.us/resource/';
+const q=(id,p)=>SODA+id+'.json?'+new URLSearchParams(p);
+const getJ=async u=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}};
+const live=(cls,html)=>{$('live').className='live '+cls;$('liveTxt').innerHTML=html};
+const snapNote=()=>`Built-in snapshot from ${esc(new Date(D.snap+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}))}`;
+let busy=false;
+const goLive=async()=>{
+ if(busy)return;busy=true;$('liveBtn').disabled=true;
+ live('','Fetching live data from NYC Open Data...');
+ const Y=new Date().getFullYear()-1,yr=`inspection_date between '${Y}-01-01' and '${Y}-12-31T23:59:59'`,I='43nn-pn8j';
+ try{
+  const [gap,f05y,f05b,g02b,insp,last]=await Promise.all([
+   getJ(q('4kc9-zrs2',{$limit:5000})),
+   getJ(q(I,{$select:'date_extract_y(inspection_date) as y,count(*) as n',$where:"violation_code='05F' AND inspection_date>='2022-01-01'",$group:'y',$order:'y'})),
+   getJ(q(I,{$select:'boro,count(distinct camis) as places',$where:`violation_code='05F' AND ${yr}`,$group:'boro'})),
+   getJ(q(I,{$select:'boro,count(distinct camis) as places',$where:`violation_code='02G' AND ${yr}`,$group:'boro'})),
+   getJ(q(I,{$select:'boro,count(distinct camis) as places',$where:yr,$group:'boro'})),
+   getJ(q(I,{$select:'max(inspection_date) as d'}))]);
+  if(!Array.isArray(gap)||!gap.length)throw new Error('empty supply gap data');
+  const ly=[...new Set(gap.map(r=>r.year))].sort().at(-1),byC={};
+  gap.filter(r=>r.year===ly).forEach(r=>byC[r.nta]=r);
+  let hit=0;D.ntas.forEach(n=>{const r=byC[n.c];if(r){hit++;n.gap=Math.round(+r.supply_gap_lbs);n.fi=Math.round(+r.food_insecure_percentage*1000)/10;n.ws=Math.round(+r.weighted_score*100)/100;n.rk=+r.rank}});
+  D.gapYear=ly;D.dh={f05_year:f05y,f05_boro:f05b,g02_boro:g02b,insp_boro:insp,last:String(last[0].d).slice(0,10),year:Y};
+  computeNeed();renderNeed();renderCold();renderFigs();blind();plan();
+  live('ok',`<b>Live from NYC Open Data</b>, fetched ${esc(new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}))}. Need scores ${esc(ly)} for ${hit} neighborhoods; inspections through ${esc(D.dh.last)}. Pantry sites stay a snapshot.`);
+ }catch(e){
+  live('off',`<b>${snapNote()}.</b> Live NYC Open Data could not be reached here (${esc(e.name==='AbortError'?'timed out':'blocked or offline')}). Open the HTML file in a browser for live data.`);
+ }finally{busy=false;$('liveBtn').disabled=false}
+};
+$('liveBtn').onclick=goLive;
+live('',snapNote()+'.');
+drawPals();showCard(LP);ledger();plan();goLive();
+/* scroll reveal: sections and bar charts animate the first time they come into view */
+if('IntersectionObserver' in window&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+ document.documentElement.classList.add('anim');
+ const seen=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');seen.unobserve(e.target)}}),{threshold:.12,rootMargin:'0px 0px -6% 0px'});
+ document.querySelectorAll('.rv,.bars').forEach(el=>seen.observe(el));
+}
+
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
